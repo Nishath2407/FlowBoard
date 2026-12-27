@@ -1,0 +1,58 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>FlowBoard</title>
+<link rel=stylesheet href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600&family=Nunito:wght@400;700&display=swap"><link rel=stylesheet href=style.css>
+<script src=ui.js></script><script src=/socket.io/socket.io.js></script>
+<div class=scene></div><video class=scene src=bg.mp4 autoplay muted loop playsinline></video><div class=veil></div>
+<span class=float style="right:4%;top:8%">🌸</span><span class=float style="right:12%;bottom:8%;animation-delay:-3s">🦋</span><span class=float style="left:45%;top:2%;animation-delay:-5s">✨</span>
+<nav class=glass><h2>🌿 FlowBoard</h2><small>A little peace, a little progress, a lot of possibilities.</small>
+<button class=ghost id=nHome onclick="go('Home')">🏡 Home</button><button class=ghost id=nProjects onclick="go('Projects')">🗂️ My Projects</button><button class=ghost id=nBoard onclick="go('Board')">📋 Task Board</button><button class=ghost id=nInsights onclick="go('Insights')">📈 Flow Insights</button><button class=ghost onclick=logout()>🚪 Log out</button></nav>
+<main><header class=glass style=padding:18px><h1 id=hello>Welcome</h1><span id=quote></span></header><div id=view></div></main><dialog id=box></dialog>
+<script>
+let all=[],cur,open,page='Home',act={recent:[],mine:[],team:false};
+const pri=['Low','Medium','High'],iso=(d=new Date())=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const opts=(a,v)=>a.map((n,i)=>`<option value=${i} ${i===v?'selected':''}>${n}</option>`).join('');
+const P=()=>all.find(p=>p.id===cur),url=s=>`projects/${cur}/${s}`,cols=['To Do','In Progress','Completed'];
+const quotes=['One little step at a time. You’re doing amazing.','Progress, not perfection.','Take a breath. You’ve got this.','Every small win deserves a celebration.','Slow down, breathe, and begin again.'];
+const done=p=>p.tasks.length?Math.round(p.tasks.filter(t=>t.status===2).length*100/p.tasks.length):0;
+const bar=p=>`<div class=bar><i style=width:${done(p)}%></i></div><small>${done(p)}% complete, ${p.tasks.length} tasks</small>`;
+const av=m=>`<span class=av title="${m}">${m[0].toUpperCase()}</span>`;
+async function load(){[all,act]=await Promise.all([api('projects'),api('activity')]);if(!P())cur=all[0]?.id;draw()}
+function go(p){page=p;draw()}
+function pick(i){cur=i;go('Board')}
+function draw(){
+for(const n of ['Home','Projects','Board','Insights'])$('#n'+n).classList.toggle('on',n===page);
+const due=$('#due')?.value||'',pr=$('#pr')?.value||'1',p=P(),typed=$('#title')?.value||'',who=$('#who')?.value||'',focus=document.activeElement?.id;
+if(page==='Home')home();
+else if(page==='Insights')insights();
+else if(page==='Projects')$('#view').innerHTML=`<p><button onclick=newProject()>+ New project</button></p><div class=grid>${all.map(p=>`<div class="glass card" tabindex=0 onclick=pick(${p.id}) onkeydown="if(event.key==='Enter')pick(${p.id})"><h3>${esc(p.name)}</h3><p>${p.members.map(av).join(' ')}</p>${bar(p)}</div>`).join('')||'<div class="glass card">🌱 No projects yet. Plant your first one.</div>'}</div>`;
+else $('#view').innerHTML=p?`<div class="glass card" style=margin-top:14px><h2>${esc(p.name)}</h2>${bar(p)}<p>${p.members.map(av).join(' ')} <button onclick=invite()>+ Member</button></p><input id=title maxlength=120 placeholder="New task" onkeydown="if(event.key==='Enter')addTask()"> <select id=who aria-label=Assignee><option value="">Unassigned</option>${p.members.map(m=>`<option>${m}</option>`).join('')}</select> <input id=due type=date aria-label="Due date"> <select id=pr aria-label=Priority>${opts(pri,1)}</select> <button onclick=addTask()>Add task</button></div>
+<div class="grid cols">${cols.map((n,s)=>`<section class="glass col" ondragover=event.preventDefault() ondrop="move(+event.dataTransfer.getData('text'),${s})"><h3>${n}</h3>${p.tasks.filter(t=>t.status===s).map(t=>`<div class="card s${s}" draggable=true tabindex=0 ondragstart="event.dataTransfer.setData('text',${t.id})" onclick=detail(${t.id}) onkeydown="if(event.key==='Enter')detail(${t.id})"><b>${esc(t.title)}</b><br>${t.who?av(t.who)+' '+t.who:'Unassigned'} · 💬 ${t.comments.length}<br><small>${pri[t.priority]} priority${t.due?' · '+(t.status<2&&t.due<iso()?'⚠️ overdue ':'due ')+t.due:''}</small></div>`).join('')||'<small>Nothing here yet 🍃</small>'}</section>`).join('')}</div>`:'<div class="glass card" style=margin-top:14px>Create a project first.</div>';
+if($('#title')){$('#title').value=typed;$('#who').value=who;$('#due').value=due;$('#pr').value=pr;if(focus==='title')$('#title').focus()}
+if($('#box').open&&open)detail(open)}
+function detail(i){open=i;const t=P()?.tasks.find(t=>t.id===i);if(!t)return;const typed=$('#c')?.value||'';
+$('#box').innerHTML=`<h2>${esc(t.title)}</h2><select aria-label=Status onchange=move(${i},+this.value)>${cols.map((n,s)=>`<option value=${s} ${s===t.status?'selected':''}>${n}</option>`).join('')}</select><select aria-label=Priority onchange=edit(${i},{priority:+this.value})>${opts(pri,t.priority)}</select><input type=date aria-label="Due date" value="${t.due||''}" onchange=edit(${i},{due:this.value})>${t.comments.map(c=>`<p>${av(c.user)} <b>${c.user}</b> ${esc(c.body)}</p>`).join('')}<input id=c maxlength=500 placeholder="Write a comment"><button onclick=comment(${i})>Post</button> <button class=ghost onclick=shut()>Close</button>`;$('#c').value=typed;$('#box').open||$('#box').showModal()}
+function shut(){open=0;$('#box').close()}
+$('#box').onclose=()=>{if(!$('#box').open)open=0};
+async function move(i,status){const was=P().tasks.find(t=>t.id===i)?.status;await api(url('tasks/'+i),{status},'PATCH');if(status===2&&was!==2)party()}
+function comment(i){const body=$('#c').value;$('#c').value='';api(url(`tasks/${i}/comments`),{body})}
+function ask(label,fn){open=0;$('#box').innerHTML=`<h3>${label}</h3><input id=ans maxlength=60><button id=ok>Save</button> <button class=ghost onclick=shut()>Cancel</button>`;$('#box').showModal();$('#ok').onclick=async()=>{await fn($('#ans').value);shut()}}
+const newProject=()=>ask('Name your project',async name=>{cur=(await api('projects',{name})).id;page='Board';await load()});
+const invite=()=>ask('Username to add',name=>api(url('members'),{name}));
+async function addTask(){const title=$('#title').value,who=$('#who').value;await api(url('tasks'),{title,who,due:$('#due').value,priority:+$('#pr').value});$('#due').value='';$('#title').value=''}
+function logout(){sessionStorage.clear();location.reload()}
+function enter(){sessionStorage.setItem('s',JSON.stringify([token,me]));$('#hello').textContent='Hello, '+me+' 🌷';$('#quote').textContent=quotes[new Date().getDate()%quotes.length];const s=io({auth:{token}});s.on('connect',load);s.on('changed',load);s.on('note',toast);s.on('connect_error',logout)}
+const edit=(i,b)=>api(url('tasks/'+i),b,'PATCH');
+function party(){toast('🎉 Task complete. Lovely work!');for(let i=0;i<24;i++){const e=document.createElement('span');e.textContent='🌸✨🍃⭐'.match(/./gu)[i%4];e.style.cssText=`position:fixed;top:-30px;left:${Math.random()*100}%;z-index:9;pointer-events:none`;document.body.append(e);e.animate([{transform:'none'},{transform:`translateY(105vh) rotate(${Math.random()*720}deg)`}],{duration:1500+Math.random()*1500}).onfinish=()=>e.remove()}}
+const tasks=()=>all.flatMap(p=>p.tasks.map(t=>({...t,project:p.name,pid:p.id})));
+const card=(h,b)=>`<div class="glass card"><h3>${h}</h3>${b}</div>`;
+const list=(a,f,none)=>a.map(f).join('')||`<small>${none}</small>`;
+const row=t=>`<p>${esc(t.title)} <small>${esc(t.project)}${t.due?' · '+t.due:''}</small></p>`;
+const week=()=>[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);return{day:d.toLocaleDateString([],{weekday:'short'}),n:tasks().filter(t=>t.done_at&&iso(new Date(t.done_at))===iso(d)).length}});
+const chart=()=>{const w=week(),m=Math.max(1,...w.map(d=>d.n));return`<div style="display:flex;gap:8px;align-items:end;height:140px">${w.map(d=>`<div style=flex:1;text-align:center>${d.n}<div style="height:${d.n*90/m+3}px;background:var(--sage);border-radius:8px"></div><small>${d.day}</small></div>`).join('')}</div>`};
+const feed=()=>list(act.recent,a=>`<p><b>${a.user}</b> ${esc(a.text)} <small>${new Date(a.at).toLocaleString([],{dateStyle:'medium',timeStyle:'short'})}</small></p>`,'No activity yet.');
+function home(){const t=tasks(),d=t.filter(t=>t.status===2).length,today=t.filter(t=>t.status<2&&t.due===iso()),mine=week()[6].n;
+$('#view').innerHTML=`<p><small>${new Date().toLocaleString([],{dateStyle:'full',timeStyle:'short'})}</small></p><p><button onclick=newProject()>+ Project</button> <button onclick="go('Board')">+ Task</button></p><div class=grid>${card('Your Flow Today',`<p>${d} completed · ${t.length-d} remaining</p>${bar({tasks:t})}<p>${mine?`You and your team finished ${mine} today 🌼`:'Start with one small task 🌱'}</p>`)}${card('Due today',list(today,row,'Nothing due today 🍃'))}${card('Active projects',list(all.filter(p=>done(p)<100),p=>`<div onclick=pick(${p.id}) style=cursor:pointer><b>${esc(p.name)}</b>${bar(p)}</div>`,'No active projects.'))}${card('Recently completed',list(t.filter(t=>t.done_at).sort((a,b)=>b.done_at-a.done_at).slice(0,5),row,'Your wins will appear here.'))}${card('Team activity',feed())}</div>`}
+function insights(){const t=tasks(),d=t.filter(t=>t.status===2).length,mine=t.filter(t=>t.done_by===me).length,days=new Set(act.mine.map(a=>iso(new Date(a)))).size;
+const badges=[['👣 First Step','Complete your first task',mine>=1],['🏅 Little Achiever','Complete five tasks',mine>=5],['⭐ Consistency Star','Be active on three days',days>=3],['🤝 Team Player','Contribute to a shared project',act.team]];
+$('#view').innerHTML=`<div class=grid>${card('Completed this week',chart())}${card('Completed vs pending',`<p>${d} completed · ${t.length-d} pending</p>${bar({tasks:t})}`)}${card('Project progress',list(all,p=>`<b>${esc(p.name)}</b>${bar(p)}`,'No projects yet.'))}${card('Upcoming deadlines',list(t.filter(t=>t.status<2&&t.due>=iso()).sort((a,b)=>a.due.localeCompare(b.due)).slice(0,6),row,'No upcoming deadlines.'))}${card('Achievements',badges.map(([n,h,ok])=>`<p style=opacity:${ok?1:.45}><b>${n}</b> ${ok?'✅':'🔒'}<br><small>${h}</small></p>`).join(''))}${card('Team activity',feed())}</div>`}
+const saved=sessionStorage.getItem('s');if(saved){[token,me]=JSON.parse(saved);enter()}else login(enter);
+</script>
