@@ -130,7 +130,3 @@ Some areas that can be explored in future versions:
 Suggestions, feedback, and contributions are welcome!
 
 If you have an idea to improve FlowBoard, feel free to fork the repository and submit a pull request.
-
-## 📄 License
-
-This project is currently under development. Licensing details can be added when a license is selected.
